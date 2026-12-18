@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#103c41">
+  <title>灵感经纬 · 素材收件箱</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<svg aria-hidden="true" class="icons" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v4a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-4"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="m10 13 4-4m-5 8-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m3-2 1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0"/></symbol>
+  <symbol id="i-talk" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4m-3 0h6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 9a8.5 8.5 0 1 0-.2 7M20 4v5h-5"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+</svg>
+<header>
+  <div class="horizon">
+    <svg class="scenery" viewBox="0 0 540 186" aria-hidden="true">
+      <defs>
+        <linearGradient id="sky" x2="0" y2="1">
+          <stop stop-color="#488a8b"/><stop offset=".54" stop-color="#dbbd90"/><stop offset="1" stop-color="#fe915f"/>
+        </linearGradient>
+        <linearGradient id="shade"><stop stop-color="#103c41"/><stop offset="1" stop-color="#103c41" stop-opacity="0"/></linearGradient>
+      </defs>
+      <path fill="url(#sky)" d="M0 0h540v186H0z"/>
+      <circle cx="318" cy="85" r="42" fill="#ffe7ac"/>
+      <path d="M148 56h160m100-24h112M224 70h75m59-28h98" stroke="#fff3cc" stroke-opacity=".38" stroke-width="2"/>
+      <path fill="#608383" d="M0 60 115 75 158 62 216 100 251 90 313 113 410 70 540 103V186H0Z"/>
+      <path fill="#2b6265" d="M0 93 123 61 205 124 239 112 289 123 365 101 421 112 540 50V186H0Z"/>
+      <path fill="#164850" d="M0 112 116 100 225 135 286 142 345 120 410 115 540 75V186H0Z"/>
+      <path fill="#0c3238" d="M0 186V140L540 76v110H482V139a24 24 0 0 0-48 0v47h-19v-36a24 24 0 0 0-48 0v36h-19v-24a23 23 0 0 0-46 0v24h-20v-14a21 21 0 0 0-42 0v14Z"/>
+      <g transform="translate(279 108) rotate(-6.76)">
+        <path fill="#e4d1aa" d="M0 0q11-24 37-22h170q25 0 30 22Z"/>
+        <path fill="#133742" d="M10-10q8-8 20-8h8v8Zm36-8h12v8H46zm18 0h12v8H64zm18 0h12v8H82zm23 0h12v8h-12zm18 0h12v8h-12zm18 0h12v8h-12zm18 0h12v8h-12zm23 0h12v8h-12zm18 0h12v8h-12z"/>
+        <path stroke="#ce6244" stroke-width="3" d="M5-5h227"/>
+      </g>
+      <path fill="#103c41" d="M540 0h-12v186h12z"/>
+      <path fill="url(#shade)" d="M0 0h310v186H0z"/>
+    </svg>
+    <div class="brand">
+      <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="#e3ebdc" stroke-width="2.5" aria-hidden="true">
+        <path d="M3 13V4h12m10 11v9H13M5 23 23 5"/>
+        <circle cx="14" cy="14" r="5" fill="#f2b77e" stroke="#103c41"/>
+      </svg>
+      灵感经纬 <span>ALPHA 1</span>
+    </div>
+    <h1>素材收件箱</h1>
+  </div>
+</header>
+<main>
+  <section id="access" class="access">
+    <form id="login">
+      <label for="token">连接收件箱</label>
+      <input id="token" type="password" autocomplete="off" autocapitalize="none" placeholder="输入收件服务的访问令牌" required>
+      <button class="solid" type="submit">连接</button>
+    </form>
+    <div id="connected" hidden><span>已连接</span><button type="button" id="logout">断开连接</button></div>
+    <p id="authNotice" role="status"></p>
+  </section>
+  <div class="workspace">
+    <section class="composer" aria-labelledby="composeTitle">
+      <div class="bar">
+        <h2 id="composeTitle">新收藏</h2>
+        <button id="reset" type="button">清空</button>
+      </div>
+      <form id="collect">
+        <fieldset id="fields">
+          <input type="file" id="file" hidden accept=".mp4,.m4v,.mov,.webm,.mkv,.avi,.heic,.heif,.jpg,.jpeg,.png,.webp,.gif">
+          <button type="button" id="choose" class="drop">
+            <svg class="icon"><use href="#i-upload"/></svg>
+            <strong id="fileTitle">选择视频或图片</strong>
+            <span id="fileDesc">可拖放单个文件 · 最大 512 MB</span>
+          </button>
+          <div id="filePreview" hidden></div>
+          <div id="linkField">
+            <label for="url">素材链接</label>
+            <div class="link">
+              <svg class="icon"><use href="#i-link"/></svg>
+              <input type="text" inputmode="url" id="url" placeholder="也可以直接粘贴分享链接或文案" maxlength="8192" autocomplete="off">
+            </div>
+          </div>
+          <div id="noteField">
+            <div class="bar">
+              <label for="note">收藏理由 <span>选填</span></label>
+              <button type="button" id="record" hidden><svg class="icon"><use href="#i-talk"/></svg><span>录音</span></button>
+            </div>
+            <textarea id="note" rows="2" maxlength="2000" placeholder="比如，第 8 秒的转场很自然……"></textarea>
+            <input id="voice" type="file" hidden accept=".mp3,.webm,.m4a,.mp4,.ogg,.aac,.wav">
+            <div class="bar" id="audioRow"><button type="button" id="addVoice">添加语音文件</button><button type="button" id="removeVoice" hidden>移除语音</button></div>
+            <audio id="audio" controls hidden></audio>
+          </div>
+        </fieldset>
+        <progress id="progress" hidden aria-label="上传进度" max="1"></progress>
+        <p id="notice" role="status"></p>
+        <button id="send" class="solid" type="submit">
+          <span>收进素材库</span><svg class="icon"><use href="#i-arrow"/></svg>
+        </button>
+      </form>
+    </section>
+    <section class="recent" aria-labelledby="recentTitle">
+      <div class="bar">
+        <h2 id="recentTitle">最近收件</h2>
+        <button id="refresh" type="button"><svg class="icon"><use href="#i-refresh"/></svg>刷新</button>
+      </div>
+      <p id="listNotice" role="status"></p>
+      <div id="list"></div>
+      <div id="empty">
+        <svg width="108" viewBox="0 0 112 85" aria-hidden="true">
+          <g stroke="#21635f" stroke-width="2.3" stroke-linejoin="round">
+            <rect transform="rotate(-11 56 40)" x="19" y="14" width="60" height="43" rx="5" fill="#bddfd6"/>
+            <g transform="rotate(9 56 39)">
+              <rect x="37" y="12" width="57" height="43" rx="5" fill="#fff6e9"/>
+              <circle cx="78" cy="25" r="6" fill="#f3bc7b" stroke="none"/>
+              <path d="m38 43 16-12 10 7 7-3 21 12" fill="#d1e8db"/>
+            </g>
+            <path fill="#edf5ee" d="M8 45h30q4 14 18 14t18-14h30v23q0 6-6 6H14q-6 0-6-6Z"/>
+          </g>
+        </svg>
+        <p>连接后查看收件记录</p>
+      </div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

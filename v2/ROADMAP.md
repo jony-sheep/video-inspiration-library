@@ -2,7 +2,9 @@
 
 [首页](../README.md) · [设计决策](DESIGN.md) · [版本日志](../CHANGELOG.md)
 
-**当前阶段**　设计已确认，正在准备 Alpha 1 的验收用例。下方勾选只记录有对应证据的工作。设计评审和本地夹具测试不计入真机验收。
+**当前阶段**　Alpha 1 本地开发版。已完成单工作区收件与主动归档的首次联调。25 项自动测试通过，涵盖本机 HTTP、临时存储与隔离模拟。以下真机验收保持未勾选。
+
+在 v2 目录使用 Python 3.12，先安装 requirements.txt 中的依赖，运行 `python -m inbox local`，Windows 也可用 `start-local.cmd`。默认仅监听本机，使用用户主目录下的 VideoInspirationData，先用可替代样片。运行 `python -m unittest discover -s tests` 复测，需允许本机回环连接。当前队列为 SQLite，尚未接入正式知识库、云服务或付费模型。
 
 ## 已有证据
 

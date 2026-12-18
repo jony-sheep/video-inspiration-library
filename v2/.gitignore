@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+.venv/
+.env*
+*.sqlite*
+*.db*
+*.key
+*.log
+/runtime/
+/archive/
+/relay/
+/data/
+*.mp4
+*.mov
+*.webm
+*.wav
