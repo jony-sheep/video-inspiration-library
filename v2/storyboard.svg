@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="352" viewBox="0 0 1080 352" role="img" aria-labelledby="title desc">
+  <title id="title">校门在身后 · 九秒分镜</title>
+  <desc id="desc">校门正面、空教室与车窗中的校门。最后一镜叠加人物倒影。</desc>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#80b6bf"/><stop offset="1" stop-color="#f8dfae"/></linearGradient>
+    <linearGradient id="glass" x2="1" y2="0.6"><stop stop-color="#113c51" stop-opacity=".16"/><stop offset="1" stop-color="#0c3448" stop-opacity=".83"/></linearGradient>
+    <g id="school">
+      <rect width="330" height="186" fill="url(#sky)"/>
+      <path fill="#74968c" d="M0 98L38 69L66 84L147 63L210 92L271 63L330 92V161H0Z"/>
+      <path fill="#dad4b3" d="M0 110H330V162H0Z"/>
+      <path fill="#c29067" d="M0 151H330V186H0Z"/>
+      <path fill="#f1c98f" d="M139 145H191L278 186H43Z"/>
+      <g fill="#376961"><circle cx="31" cy="89" r="39"/><circle cx="65" cy="102" r="26"/><circle cx="299" cy="77" r="53"/></g>
+      <path fill="#204e49" d="M0 125L42 119L78 124L110 135V152H0ZM230 137L280 117L330 122V152H230Z"/>
+      <path d="M96 151V79Q165 5 234 79V151H207V91Q165 47 123 91V151Z" fill="#f5dfb1"/>
+      <path d="M86 81Q165 -6 244 81L237 89Q165 13 93 89Z" fill="#913f37"/>
+      <path d="M123 151V91Q165 47 207 91V151H200V96Q165 59 130 96V151Z" fill="#803d38"/>
+      <circle cx="165" cy="54" r="9" fill="#b65d3f"/><circle cx="165" cy="54" r="4" fill="#f6d990"/>
+    </g>
+    <clipPath id="panel"><rect width="330" height="186" rx="7"/></clipPath>
+    <g id="seat"><path d="M0 0H50L55 38H4Z" fill="#905036"/><path d="M2 36H65L69 43H1Z" fill="#d49758"/><path d="M8 43V90M58 43V90" stroke="#36494a" stroke-width="5"/></g>
+  </defs>
+  <rect width="1080" height="352" rx="14" fill="#102a35"/>
+  <g font-family="system-ui,sans-serif" fill="#f7eacb">
+    <text x="28" y="39" font-size="22" font-weight="bold">校门在身后</text>
+    <text x="1050" y="39" text-anchor="end" font-size="15" fill="#9ad5c5">09 s　 /　 分镜构想</text>
+    <g transform="translate(27 60)" clip-path="url(#panel)">
+      <use href="#school"/>
+      <circle cx="165" cy="120" r="6" fill="#183441"/><path d="M159 127H171L175 147H170V162H166L165 148L163 162H159V147H155Z" fill="#183441"/>
+      <path d="M159 162L136 186H156L170 162Z" fill="#995544" opacity=".42"/>
+    </g>
+    <g transform="translate(375 60)" clip-path="url(#panel)">
+      <rect width="330" height="186" fill="#427474"/>
+      <path fill="#244e50" d="M0 121H330V186H0Z"/>
+      <rect x="20" y="9" width="290" height="94" fill="url(#sky)"/>
+      <path d="M20 97L55 65L104 85L151 62L212 89L267 55L310 84V103H20Z" fill="#699182"/>
+      <path d="M20 103H310L181 186H0V125Z" fill="#f6d590" opacity=".46"/>
+      <path d="M110 9V103M210 9V103M20 35H310M14 103H318" stroke="#295155" stroke-width="7"/>
+      <use href="#seat" x="45" y="94"/><use href="#seat" x="152" y="94"/><use href="#seat" x="255" y="94"/>
+      <path d="M-10 147H348V220H-10Z" fill="#764835"/><path d="M20 141H306L341 164H-4Z" fill="#dda266"/>
+      <path d="M113 153L149 145L184 149L217 145L226 159L187 164L150 160Z" fill="#f8e3af"/>
+    </g>
+    <g transform="translate(723 60)" clip-path="url(#panel)">
+      <use href="#school" x="-63"/><rect width="330" height="186" fill="url(#glass)"/>
+      <path d="M0 7H330M0 180H330M309 0L282 186" fill="none" stroke="#0d2934" stroke-width="17"/>
+      <path d="M202 126L222 108L213 94L197 91L197 78L188 75L202 55Q205 19 247 28Q284 43 267 84L259 102L291 134L304 171H156Q169 138 202 126Z" fill="#c3e5d4" opacity=".43"/>
+      <path d="M205 47Q214 19 248 27Q287 46 267 88L248 98L233 60L223 45Z" fill="#173645" opacity=".59"/>
+      <path d="M20 30H104M-12 39H53M9 163H115" stroke="#f6ebce" opacity=".6" stroke-width="2"/>
+    </g>
+    <g font-size="19" font-weight="bold"><text x="28" y="283">01　认出校门</text><text x="376" y="283">02　离开这个地点</text><text x="724" y="283">03　从车窗再看一次</text></g>
+    <g font-size="16" fill="#9ad5c5"><text x="28" y="316">0–2 s　正面构图</text><text x="376" y="316">2–6 s　穿插校园日常</text><text x="724" y="316">6–9 s　窗外移动，倒影停留</text></g>
+  </g>
+</svg>
