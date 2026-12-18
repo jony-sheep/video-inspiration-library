@@ -1,10 +1,10 @@
-# 灵感经纬 · Inspiration-collection for video
+# 灵感经纬 · Video Inspiration Library
 
 把日常刷到的好视频、文案和摄影技巧收进一个可以按画面检索的创意库。创作时，用自己的话描述想法，找到值得借鉴的几秒，再把它们组合成别人也能执行的分镜。
 
 **2.0 已完成产品与技术设计，尚未发布可安装版本。** 下一项验收是电脑关机时，手机跨网提交的视频能否在电脑重新上线后完整归档。
 
-[2.0 设计书](v2/DESIGN.md) · [开发进度与验收](v2/ROADMAP.md) · [更新日志](CHANGELOG.md) · [1.0 源码与运行说明](https://github.com/jony-sheep/video-test/tree/master/creative-library-github-ready) · [1.0 视频演示](https://www.bilibili.com/video/BV1rdkmzbEcA)
+[2.0 设计书](v2/DESIGN.md) · [开发进度与验收](v2/ROADMAP.md) · [更新日志](CHANGELOG.md) · [1.0 源码与运行说明](https://github.com/jony-sheep/video-inspiration-library/tree/master/creative-library-github-ready) · [1.0 视频演示](https://www.bilibili.com/video/BV1rdkmzbEcA)
 
 ## 从收藏到创作
 
@@ -37,4 +37,4 @@ python v2/experiments/sampling.py
 
 ## 版本与参与
 
-`master` 保留 1.0 原型，`main` 记录后续进展，2.0 独立放在 `v2/`。可在 [Issues](https://github.com/jony-sheep/video-test/issues) 提交使用场景或复现步骤。请注明系统、来源应用、预期与实际结果，避免附带私人媒体、访问凭据或未脱敏的日志。
+`master` 保留 1.0 原型，`main` 记录后续进展，2.0 独立放在 `v2/`。可在 [Issues](https://github.com/jony-sheep/video-inspiration-library/issues) 提交使用场景或复现步骤。请注明系统、来源应用、预期与实际结果，避免附带私人媒体、访问凭据或未脱敏的日志。

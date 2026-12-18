@@ -11,7 +11,7 @@
 
 ## 2026-12-07 · 1.0 原型存档
 
-保留[初始源码快照](https://github.com/jony-sheep/video-test/tree/f93010c865438c907598229395f207d6d6d8f2c2/creative-library-github-ready)。原型包含本地上传、队列、视觉证据提取、结构化分析及 Obsidian 卡片工作流。
+保留[初始源码快照](https://github.com/jony-sheep/video-inspiration-library/tree/f93010c865438c907598229395f207d6d6d8f2c2/creative-library-github-ready)。原型包含本地上传、队列、视觉证据提取、结构化分析及 Obsidian 卡片工作流。
 
 ## 后续更新约定
 
