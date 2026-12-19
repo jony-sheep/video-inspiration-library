@@ -124,6 +124,9 @@ class InboxTests(unittest.TestCase):
 
 class LoopbackCase(unittest.TestCase):
     """Real HTTP within loopback. No external endpoint or user data."""
+    def wrap_app(self, app):
+        return app
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -136,7 +139,7 @@ class LoopbackCase(unittest.TestCase):
         self.addCleanup(sock.close)
         sock.bind(("127.0.0.1",0))
         self.port = sock.getsockname()[1]
-        self.server = uvicorn.Server(uvicorn.Config(app, lifespan="off", ws="none",
+        self.server = uvicorn.Server(uvicorn.Config(self.wrap_app(app), lifespan="off", ws="none",
                                                     access_log=False, log_level="error"))
         self.thread = threading.Thread(target=self.server.run,kwargs={"sockets":[sock]},daemon=True)
         self.thread.start()

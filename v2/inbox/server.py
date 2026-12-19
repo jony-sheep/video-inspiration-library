@@ -122,7 +122,7 @@ def create_app(store: Store, mobile_key: str, worker_key: str, *, launch_code=No
         authorize(request, "worker")
         body = await packet(request)
         if "uid" not in request.path_params:
-            return JSONResponse({"job": await run_in_threadpool(store.claim)})
+            return JSONResponse({"job": await run_in_threadpool(store.claim, body.get("worker_id"))})
         uid, action = clean_id(request.path_params["uid"]), request.path_params["action"]
         if action == "renew":
             return JSONResponse(await run_in_threadpool(store.renew, uid, body))

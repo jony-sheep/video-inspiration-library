@@ -252,6 +252,25 @@ async function preview(item, slot, parent) {
   }
 }
 
+function copyButton(label, value) {
+  const button = node("button", label);
+  button.type = "button";
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      await navigator.clipboard.writeText(value);
+      button.textContent = "已复制";
+    } catch {
+      button.textContent = "请选中文字复制";
+    }
+    setTimeout(() => {
+      button.textContent = label;
+      button.disabled = false;
+    }, 2000);
+  };
+  return button;
+}
+
 function renderItem(item, card) {
   const el = node("div", "");
   const bar = node("div", "", "bar");
@@ -265,11 +284,24 @@ function renderItem(item, card) {
   el.append(bar, node("small", stats.join(" · ")));
   if (item.note) el.append(node("p", item.note.slice(0, 90) + (item.note.length > 90 ? "…" : "")));
   const details = node("details", "");
-  details.append(node("summary", "收件编号 " + item.id.slice(0, 8)), node("small", item.id));
+  details.append(node("summary", "收件编号 " + item.id.slice(0, 8)),
+    node("small", item.id, "identifier"), copyButton("复制完整编号", item.id));
+  // Before upload finishes, sha256 may only be the sender's expectation.
+  if (item.file && !remaining(item.file) && item.file.sha256) {
+    details.append(node("small", "原片 SHA-256"), node("small", item.file.sha256, "identifier"),
+      copyButton("复制校验值", item.file.sha256));
+  }
   if (item.url) details.append(node("p", item.url));
   if (item.status === "link") el.append(node("small", "尚未收到原片，可沿用此编号补交。"));
   if (item.note?.length > 90) details.append(node("p", item.note));
   if (item.status === "archived") el.append(node("small", "本地归档完成，独立备份待验证。"));
+  if (item.status === "failed" || (item.status === "received" && item.reason)) {
+    const reason = {
+      network: "归档电脑与收件服务的连接中断。", io: "请检查归档目录权限和剩余空间。",
+      checksum: "文件校验失败，请保留原件并检查存储。", timeout: "归档任务多次超时，请检查归档程序。"
+    }[item.reason] || "请在归档电脑上检查任务。";
+    el.append(node("small", reason + (item.status === "received" ? "稍后自动重试。" : "排查后可重新处理。")));
+  }
   el.append(details);
   const actions = node("div", "", "actions");
   for (const slot of ["file","voice"]) {

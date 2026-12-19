@@ -27,6 +27,10 @@ CREATE TABLE IF NOT EXISTS items (
     next_at INTEGER NOT NULL DEFAULT 0, reason TEXT
 );
 CREATE INDEX IF NOT EXISTS item_queue ON items(status,next_at,expires_at);
+CREATE TABLE IF NOT EXISTS active_claims (
+    worker TEXT PRIMARY KEY, item TEXT NOT NULL UNIQUE REFERENCES items(id),
+    lease TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS assets (
     item TEXT NOT NULL REFERENCES items(id), slot TEXT NOT NULL,
     name TEXT NOT NULL, size INTEGER NOT NULL, expected TEXT,
@@ -300,9 +304,26 @@ class Store:
             require(path.is_file() and path.stat().st_size == asset["size"], "文件不可用，请检查存储", 503)
             return path, asset["name"]
 
-    def claim(self):
+    def claim(self, worker_id=None):
+        if worker_id is not None:
+            require(isinstance(worker_id, str) and re.fullmatch("[a-f0-9]{32}", worker_id),
+                    "归档目录标识无效")
         with self.db(True) as db:
             now = int(self.clock())
+            if worker_id:
+                # The writer lock belongs to this archive directory. A lost response
+                # or restart can recover the same claim without extending its life.
+                current = db.execute("""SELECT i.id, i.lease, i.expires_at FROM items i
+                    JOIN active_claims c ON c.item=i.id AND c.lease=i.lease
+                    WHERE c.worker=? AND i.status='processing' AND i.expires_at>?""",
+                    (worker_id, now)).fetchone()
+                if current:
+                    return dict(current, lease_seconds=self.lease_seconds,
+                                remaining_seconds=current["expires_at"] - now,
+                                item=self._view(db, current["id"]))
+            db.execute("""DELETE FROM active_claims WHERE NOT EXISTS (
+                SELECT 1 FROM items WHERE id=active_claims.item AND lease=active_claims.lease
+                AND status='processing' AND expires_at>?)""", (now,))
             db.execute("""UPDATE items SET status='failed',reason='timeout',lease=NULL,expires_at=NULL
                 WHERE status='processing' AND expires_at<=? AND attempts>=3""", (now,))
             row = db.execute("""SELECT id FROM items WHERE (status='received' AND next_at<=?)
@@ -312,6 +333,9 @@ class Store:
             uid, lease, until = row[0], secrets.token_hex(16), now + self.lease_seconds
             db.execute("""UPDATE items SET status='processing',lease=?,expires_at=?,
                 attempts=attempts+1,reason=NULL WHERE id=?""", (lease, until, uid))
+            if worker_id:
+                db.execute("INSERT INTO active_claims(worker,item,lease) VALUES(?,?,?)",
+                           (worker_id, uid, lease))
             return dict(id=uid, lease=lease, expires_at=until, lease_seconds=self.lease_seconds,
                         item=self._view(db, uid))
 
@@ -347,6 +371,7 @@ class Store:
                 state = "failed" if row["attempts"] >= 3 else "received"
                 db.execute("""UPDATE items SET status=?,lease=NULL,expires_at=NULL,next_at=?,reason=?
                     WHERE id=?""", (state, now + 10 ** row["attempts"], reason, uid))
+            db.execute("DELETE FROM active_claims WHERE item=?", (uid,))
             return {"ok": True}
 
     def retry(self, uid):

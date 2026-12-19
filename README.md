@@ -2,7 +2,7 @@
 
 把日常刷到的好视频、文案和摄影技巧收进一个可以按画面检索的创意库。创作时，用自己的话描述想法，找到值得借鉴的几秒，再把它们组合成别人也能执行的分镜。
 
-**2.0 Alpha 1 可以在 Windows 本机试用。** [启动收件箱与恢复上传](v2/LOCAL.md) · [查看联调结果](v2/ROADMAP.md)。电脑关机时手机跨网提交、电脑重新上线后完整归档仍待真机验收。
+**2.0 Alpha 1 可以在 Windows 本机试用。** [启动收件箱](v2/LOCAL.md) · [复测独立进程与核对归档](v2/FIELD.md) · [查看联调结果](v2/ROADMAP.md)。电脑关机时手机跨网提交、电脑重新上线后完整归档仍待真机验收。
 
 [2.0 设计书](v2/DESIGN.md) · [开发进度与验收](v2/ROADMAP.md) · [更新日志](CHANGELOG.md) · [1.0 源码与运行说明](https://github.com/jony-sheep/video-inspiration-library/tree/master/creative-library-github-ready) · [1.0 视频演示](https://www.bilibili.com/video/BV1rdkmzbEcA)
 

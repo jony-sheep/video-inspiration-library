@@ -5,6 +5,8 @@ import http.client
 import json
 import os
 import re
+import secrets
+import ssl
 from contextlib import contextmanager
 from pathlib import Path
 from time import monotonic
@@ -27,6 +29,7 @@ class WorkerError(RuntimeError):
     def __init__(self, reason, message):
         super().__init__(message)
         self.reason = reason
+        self.deferred = False
 
 
 class _LeaseLost(WorkerError):
@@ -64,6 +67,25 @@ def _publish(part, final):
             os.fsync(fd)
         finally:
             os.close(fd)
+
+
+def _worker_id(root):
+    """Stable only for this archive. Called under its exclusive writer lock."""
+    path = root / ".worker-id"
+    if path.exists():
+        with path.open("rb") as f:
+            value = f.read(33)
+        if not re.fullmatch(rb"[0-9a-f]{32}", value):
+            raise WorkerError("io", "归档目录标识损坏，请检查 .worker-id")
+        return value.decode("ascii")
+    value = secrets.token_hex(16)
+    temp = root / ".worker-id.tmp"
+    with temp.open("wb") as f:
+        f.write(value.encode("ascii"))
+        f.flush()
+        os.fsync(f.fileno())
+    _publish(temp, path)
+    return value
 
 
 def _matches(path, size, sha, renew):
@@ -108,8 +130,14 @@ class Worker:
             headers["Range"] = f"bytes={offset}-"
         conn = connection(self.host, self.port, timeout=30)
         try:
-            conn.request("POST" if body is not None else "GET", path, body=data, headers=headers)
-            response = conn.getresponse()
+            try:
+                conn.request("POST" if body is not None else "GET", path, body=data, headers=headers)
+                response = conn.getresponse()
+            except (ConnectionError, TimeoutError):
+                raise
+            except OSError:
+                # DNS, TLS and offline route errors are not archive disk failures.
+                raise WorkerError("network", "无法连接收件服务，请检查网络和服务地址") from None
             if response.status in (401, 403):
                 raise WorkerError("other", "归档凭据无效或权限不足")
             if response.status == 409:
@@ -117,7 +145,7 @@ class Worker:
             if response.status != 200 and not (offset and response.status == 206):
                 raise WorkerError("network", f"收件服务返回 HTTP {response.status}")
             yield response
-        except (http.client.HTTPException, ConnectionError, TimeoutError):
+        except (http.client.HTTPException, ConnectionError, TimeoutError, ssl.SSLError):
             raise WorkerError("network", "与收件服务的连接中断，等待重试") from None
         finally:
             conn.close()
@@ -205,7 +233,7 @@ class Worker:
 
     def _process(self):
         started = monotonic()
-        job = self._post("/api/jobs/claim", {})["job"]
+        job = self._post("/api/jobs/claim", {"worker_id": _worker_id(self.root)})["job"]
         if job is None:
             return False
         uid, lease = job["id"], job["lease"]
@@ -214,7 +242,9 @@ class Worker:
         endpoint = f"/api/jobs/{uid}"
         duration = job.get("lease_seconds", 0)  # Older relays lack /renew.
         _require(type(duration) is int and duration >= 0)
-        renew_at = started + duration / 3
+        remaining = job.get("remaining_seconds", duration)
+        _require(type(remaining) is int and remaining >= 0)
+        renew_at = started + min(remaining, duration) / 3
 
         def renew():
             # Only advancing work extends a lease. A stalled worker must time out.
@@ -235,7 +265,9 @@ class Worker:
             reason = (error.reason if isinstance(error, WorkerError)
                       else "io" if isinstance(error, OSError) else "other")
             try:
-                self._post(endpoint + "/fail", {"lease": lease, "reason": reason})
+                result = self._post(endpoint + "/fail", {"lease": lease, "reason": reason})
+                if isinstance(error, WorkerError) and result.get("ok") is True:
+                    error.deferred = True
             except (WorkerError, OSError, ValueError):
                 pass  # Expiry will make the job eligible if the report could not be sent.
             raise

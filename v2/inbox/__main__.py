@@ -17,7 +17,12 @@ def poll(worker, stop, seconds):
             got = worker.run_once()
         except WorkerError as error:
             failures += 1
-            if failures == 1 or failures % 10 == 0:
+            if error.deferred and failures == 1:
+                # The relay has delayed this item already. Try the next one now.
+                # Repeated failures still back off to avoid flooding a damaged store.
+                print(f"单条归档暂缓 · {error}", flush=True)
+                continue
+            if failures <= 2 or failures % 10 == 0:
                 print(f"归档暂缓 · {error}", flush=True)
             stop.wait(min(300, seconds * 2 ** min(5, failures)))
         else:

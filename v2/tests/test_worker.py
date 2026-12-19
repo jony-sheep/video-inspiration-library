@@ -4,11 +4,13 @@ import hashlib
 import io
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
+from inbox.__main__ import poll
 from inbox.worker import Worker, WorkerError, _archive_lock
 
 
@@ -167,6 +169,37 @@ class WorkerTests(unittest.TestCase):
     def test_empty_queue(self):
         self.connection.return_value.getresponse.side_effect = [Response({"job": None})]
         self.assertFalse(self.worker.run_once())
+
+    def test_dns_error_does_not_report_disk_failure(self):
+        self.connection.return_value.request.side_effect = OSError("private host")
+        with self.assertRaises(WorkerError) as caught:
+            self.worker.run_once()
+        self.assertEqual(caught.exception.reason, "network")
+        self.assertFalse(caught.exception.deferred)
+        self.assertNotIn("private", str(caught.exception))
+
+    def test_acknowledged_failure_does_not_delay_next_item(self):
+        second = str(uuid4())
+        stop = threading.Event()
+
+        def serve():
+            action = self.actions()[-1]
+            if action == "file" and self.item["id"] != second:
+                return Response(b"x" * len(self.payload))
+            if action == "fail":
+                self.item["id"] = second
+            if action == "ack":
+                stop.set()
+            return self.respond()
+
+        self.connection.return_value.getresponse.side_effect = serve
+        with patch.object(stop, "wait", side_effect=AssertionError("unexpected queue delay")), \
+                patch("builtins.print"):
+            poll(self.worker, stop, 60)
+        self.assertEqual(self.actions(), ["claim", "file", "fail", "claim", "file", "ack"])
+        self.assertEqual(self.receipt()["id"], second)
+        self.assertEqual(self.calls[0][1], self.calls[3][1])
+        self.assertNotIn("worker_id", self.receipt())
 
     def test_no_external_plaintext_or_redirect(self):
         for endpoint in ("http://example.org", "https://user:secret@example.org",

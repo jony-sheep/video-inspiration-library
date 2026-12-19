@@ -14,3 +14,6 @@ __pycache__/
 *.mov
 *.webm
 *.wav
+.worker-id*
+A1-01-check*.csv
+manifest.csv

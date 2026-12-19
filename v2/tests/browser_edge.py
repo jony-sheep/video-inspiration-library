@@ -188,6 +188,7 @@ class BrowserTests(LoopbackCase):
         path.write_bytes(bytes(4194304) + b"end")
         uid = self.interrupt(path)
         page = self.page
+        expect(page.locator("#list details")).not_to_contain_text("原片 SHA-256")
         page.set_input_files("#file", path)
         offsets = []
         page.on("request", lambda r: offsets.append(r.url.split("?")[-1]) if r.method == "PUT" else None)
@@ -195,6 +196,39 @@ class BrowserTests(LoopbackCase):
         expect(self.state).to_have_text("已收 · 待归档")
         self.assertEqual(offsets, ["offset=4194304"])
         self.assertEqual(self.store.get(uid)["file"]["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+
+    def test_receipt_values_and_retry_after_worker_failure(self):
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 800})
+        path = self.clip()
+        page.set_input_files("#file", path)
+        page.click("#send")
+        expect(self.state).to_have_text("已收 · 待归档")
+        item, = self.store.recent()
+        uid = item["id"]
+        page.locator("#list summary").click()
+        details = page.locator("#list details")
+        expect(details.locator(".identifier")).to_have_text([uid, hashlib.sha256(path.read_bytes()).hexdigest()])
+        # Keep the OS clipboard untouched while checking both copy actions.
+        page.evaluate("""() => Object.defineProperty(navigator, 'clipboard', {
+          value: {writeText: async value => { window.copied = value; }}
+        })""")
+        for label, expected in [("复制完整编号", uid), ("复制校验值", item["file"]["sha256"])]:
+            details.get_by_role("button", name=label).click()
+            self.assertEqual(page.evaluate("window.copied"), expected)
+        for _ in range(3):
+            job = self.store.claim()
+            self.store.finish(uid, {"lease": job["lease"], "reason": "checksum"}, False)
+            self.now += 200
+        page.click("#refresh")
+        expect(self.state).to_have_text("处理失败")
+        expect(page.locator("#list")).to_contain_text("文件校验失败")
+        page.get_by_role("button", name="重新处理").click()
+        expect(self.state).to_have_text("已收 · 待归档")
+        self.assertTrue(self.worker.run_once())
+        page.click("#refresh")
+        expect(self.state).to_have_text("已归档")
+        expect(details).to_have_attribute("open", "")
 
     def test_large_reselect_checks_every_chunk_and_resumes_twice(self):
         page = self.page
