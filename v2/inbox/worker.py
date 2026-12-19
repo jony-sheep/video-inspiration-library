@@ -7,6 +7,7 @@ import os
 import re
 from contextlib import contextmanager
 from pathlib import Path
+from time import monotonic
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -26,6 +27,10 @@ class WorkerError(RuntimeError):
     def __init__(self, reason, message):
         super().__init__(message)
         self.reason = reason
+
+
+class _LeaseLost(WorkerError):
+    """A stale worker must not report an outcome for a reassigned job."""
 
 
 def _require(condition):
@@ -61,11 +66,15 @@ def _publish(part, final):
             os.close(fd)
 
 
-def _matches(path, size, sha):
+def _matches(path, size, sha, renew):
     if path.stat().st_size != size:
         return False
+    digest = hashlib.sha256()
     with path.open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest() == sha
+        while chunk := f.read(_CHUNK):
+            digest.update(chunk)
+            renew()
+    return digest.hexdigest() == sha
 
 
 class Worker:
@@ -104,7 +113,7 @@ class Worker:
             if response.status in (401, 403):
                 raise WorkerError("other", "归档凭据无效或权限不足")
             if response.status == 409:
-                raise WorkerError("other", "归档租约已失效，将由收件服务重新分配")
+                raise _LeaseLost("other", "归档租约已失效，将由收件服务重新分配")
             if response.status != 200 and not (offset and response.status == 206):
                 raise WorkerError("network", f"收件服务返回 HTTP {response.status}")
             yield response
@@ -121,11 +130,14 @@ class Worker:
         _require(isinstance(result, dict))
         return result
 
-    def _download(self, remote, part, size):
+    def _download(self, remote, part, size, renew):
         offset = part.stat().st_size if part.exists() else 0
         if offset > size:
             offset = 0
         if offset == size:
+            # A previous attempt may have stopped after writing the last byte.
+            with part.open("r+b") as f:
+                os.fsync(f.fileno())
             return
         with self._request(remote, offset=offset) as response:
             if response.status == 206:
@@ -136,17 +148,19 @@ class Worker:
             remaining = size - offset
             with part.open("ab" if offset else "wb") as f:
                 while remaining:
-                    chunk = response.read(min(remaining, _CHUNK))
+                    # A slow connection may take minutes to fill a single MiB.
+                    chunk = response.read1(min(remaining, _CHUNK))
                     if not chunk:
                         raise WorkerError("network", "素材传输中断，已保留下载进度")
                     f.write(chunk)
                     remaining -= len(chunk)
+                    renew()
                 if response.read(1):
                     raise WorkerError("checksum", "服务返回的文件超过声明大小")
                 f.flush()
                 os.fsync(f.fileno())
 
-    def _store(self, item_id, slot, content):
+    def _store(self, item_id, slot, content, renew):
         name, size, sha = content["name"], content["size"], content["sha256"]
         _require(isinstance(name, str) and type(size) is int and 0 < size <= _MAX_BYTES)
         _require(isinstance(sha, str) and re.fullmatch("[0-9a-f]{64}", sha))
@@ -154,27 +168,27 @@ class Worker:
         directory.mkdir(parents=True, exist_ok=True)
         existing = next((p for p in directory.glob(sha + ".*") if p.suffix in _EXTENSIONS), None)
         if existing:
-            if not _matches(existing, size, sha):
+            if not _matches(existing, size, sha, renew):
                 raise WorkerError("checksum", "已有原件校验失败，已保留现场并暂停本次归档")
             path = existing
         else:
             ext = Path(name).suffix.lower()
             path = directory / (sha + (ext if ext in _EXTENSIONS else ".bin"))
             part = self.root / "partial" / (sha + ".part")
-            self._download(f"/api/inbox/{item_id}/{slot}", part, size)
-            if not _matches(part, size, sha):
+            self._download(f"/api/inbox/{item_id}/{slot}", part, size, renew)
+            if not _matches(part, size, sha, renew):
                 part.unlink()
                 raise WorkerError("checksum", "下载内容未通过校验，下一次将重新拉取")
             _publish(part, path)
         return {"name": name, "size": size, "sha256": sha,
                 "path": path.relative_to(self.root).as_posix()}
 
-    def _archive(self, item):
+    def _archive(self, item, renew):
         receipt = {key: item[key] for key in ("id", "url", "note", "created_at")}
         for slot in ("file", "voice"):
             data = item.get(slot)
             receipt[slot] = (None if slot == "voice" and data is None
-                             else self._store(item["id"], slot, data))
+                             else self._store(item["id"], slot, data, renew))
         path = self.root / "receipts" / (item["id"] + ".json")
         if path.exists():
             if json.loads(path.read_bytes()) != receipt:
@@ -185,10 +199,12 @@ class Worker:
                 json.dump(receipt, f, ensure_ascii=False, indent=2)
                 f.flush()
                 os.fsync(f.fileno())
+            renew()
             _publish(temp, path)
         return receipt
 
     def _process(self):
+        started = monotonic()
         job = self._post("/api/jobs/claim", {})["job"]
         if job is None:
             return False
@@ -196,10 +212,25 @@ class Worker:
         _require(isinstance(uid, str) and str(UUID(uid)) == uid)
         _require(isinstance(lease, str) and re.fullmatch("[0-9a-f]{32}", lease))
         endpoint = f"/api/jobs/{uid}"
+        duration = job.get("lease_seconds", 0)  # Older relays lack /renew.
+        _require(type(duration) is int and duration >= 0)
+        renew_at = started + duration / 3
+
+        def renew():
+            # Only advancing work extends a lease. A stalled worker must time out.
+            nonlocal renew_at
+            now = monotonic()
+            if duration and now >= renew_at:
+                result = self._post(endpoint + "/renew", {"lease": lease})
+                _require(result.get("ok") is True)
+                renew_at = now + duration / 3
+
         try:
             item = job["item"]
             _require(item["id"] == uid)
-            receipt = self._archive(item)
+            receipt = self._archive(item, renew)
+        except _LeaseLost:
+            raise
         except (WorkerError, OSError, TypeError, KeyError, ValueError) as error:
             reason = (error.reason if isinstance(error, WorkerError)
                       else "io" if isinstance(error, OSError) else "other")

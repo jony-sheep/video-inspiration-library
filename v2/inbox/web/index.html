@@ -105,8 +105,15 @@
     <section class="recent" aria-labelledby="recentTitle">
       <div class="bar">
         <h2 id="recentTitle">最近收件</h2>
-        <button id="refresh" type="button"><svg class="icon"><use href="#i-refresh"/></svg>刷新</button>
+        <div class="bar">
+          <button id="find" type="button" aria-controls="lookup" aria-expanded="false">按编号查找</button>
+          <button id="refresh" type="button"><svg class="icon"><use href="#i-refresh"/></svg>刷新</button>
+        </div>
       </div>
+      <form id="lookup" hidden>
+        <input id="receiptId" aria-label="完整收件编号" placeholder="粘贴完整收件编号" autocomplete="off" required>
+        <button type="submit">查找</button>
+      </form>
       <p id="listNotice" role="status"></p>
       <div id="list"></div>
       <div id="empty">

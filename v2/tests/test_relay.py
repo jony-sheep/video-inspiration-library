@@ -79,8 +79,8 @@ class InboxTests(unittest.TestCase):
         self.assertIsNone(self.store.claim())
         self.store.put(uid, "file", 0, b"example")
         uid = self.store.create(payload(file={"name":"video.mp4","size":7}))["id"]
-        self.store.put(uid, "file", 0, b"aaaa")
-        self.store.put(uid, "file", 0, b"example", reset_from=4)
+        partial = self.store.put(uid, "file", 0, b"aaaa")
+        self.store.put(uid, "file", 0, b"example", reset_from=4, generation=partial["file"]["upload_id"])
         self.assertEqual(self.store.download(uid, "file")[0].read_bytes(), b"example")
         self.assertEqual(len(list(self.store.files.iterdir())), 1)
 
@@ -122,7 +122,7 @@ class InboxTests(unittest.TestCase):
                 self.store.create(invalid)
 
 
-class RelayHTTPTests(unittest.TestCase):
+class LoopbackCase(unittest.TestCase):
     """Real HTTP within loopback. No external endpoint or user data."""
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -146,7 +146,8 @@ class RelayHTTPTests(unittest.TestCase):
                 break
             time.sleep(.01)
         self.assertTrue(self.server.started)
-        self.worker = Worker(f"http://127.0.0.1:{self.port}",self.archive,self.root/"archive")
+        self.url = f"http://127.0.0.1:{self.port}"
+        self.worker = Worker(self.url, self.archive, self.root / "archive")
 
     def shutdown(self):
         self.server.should_exit = True
@@ -165,6 +166,8 @@ class RelayHTTPTests(unittest.TestCase):
         self.assertEqual(r.status,status,(r.status,path,data[:100]))
         return json.loads(data)
 
+
+class RelayHTTPTests(LoopbackCase):
     def test_role_separation_and_one_time_pairing(self):
         self.call("GET","/api/inbox",key="bad",status=401)
         self.call("GET","/api/inbox",key=self.archive,status=401)
@@ -218,3 +221,38 @@ class RelayHTTPTests(unittest.TestCase):
         self.assertEqual([i["status"] for i in rows],["archived","archived"])
         self.assertEqual({i["note"] for i in rows},{"运镜","转场"})
         self.assertEqual(len(list((self.root/"archive/receipts").glob("*.json"))),2)
+
+    def test_renew_only_active_lease(self):
+        uid = self.store.create(payload())["id"]
+        self.store.put(uid, "file", 0, b"example")
+        job = self.store.claim()
+        path = f"/api/jobs/{uid}/renew"
+        token = {"lease": job["lease"]}
+        self.now += job["lease_seconds"] // 2
+        self.call("POST", path, token, status=401)
+        renewed = self.call("POST", path, token, key=self.archive)
+        self.now = job["expires_at"]
+        self.assertIsNone(self.store.claim())
+        self.now = renewed["expires_at"]
+        self.call("POST", path, token, key=self.archive, status=409)
+        new = self.store.claim()
+        self.assertNotEqual(new["lease"], job["lease"])
+        self.call("POST", path, token, key=self.archive, status=409)
+        current = {"lease": new["lease"]}
+        self.store.finish(uid, {**current, "sha256": meta(b"example")["sha256"]}, True)
+        self.call("POST", path, current, key=self.archive, status=409)
+
+    def test_slow_download_and_verification_outlive_original_lease(self):
+        uid = self.store.create(payload())["id"]
+        self.store.put(uid, "file", 0, b"example")
+
+        def advance():
+            # Simulate 250 seconds per step without waiting or changing the OS clock.
+            self.now += 250
+            return self.now + 10000  # Worker and relay clocks have unrelated origins.
+
+        with patch("inbox.worker._CHUNK", 2), patch("inbox.worker.monotonic", side_effect=advance):
+            self.assertTrue(self.worker.run_once())
+        self.assertGreater(self.now, 100 + 2 * self.store.lease_seconds)
+        self.assertEqual(self.store.get(uid)["status"], "archived")
+        self.assertIsNone(self.store.claim())

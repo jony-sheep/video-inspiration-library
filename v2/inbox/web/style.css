@@ -67,6 +67,8 @@ audio { width:100%; margin:4px auto 9px }
 progress { width:100%; accent-color:var(--jade) }
 #empty { text-align:center; padding:66px 0; color:var(--hint); border-top:1px solid var(--line); font-size:14px }
 #empty p { margin-top:7px }
+#lookup { display:flex; gap:8px; margin-bottom:12px }
+#lookup button { flex:none }
 article { border-top:1px solid var(--line); padding:16px 0 }
 article:last-child { padding-bottom:0 }
 article .bar { align-items:flex-start; gap:8px }
@@ -101,6 +103,8 @@ article summary { font-size:13px; cursor:pointer; color:var(--hint); padding:10p
   button { min-height:44px }
 }
 @media(max-width:410px) {
+  .recent .bar { gap:6px }
+  .recent .bar button { padding-inline:3px }
   .scenery { right:-40px; mask-image:linear-gradient(to left,transparent,black 23%,black 39%,transparent 61%) }
   .brand span { display:none }
   #login,.workspace>section { padding:11px 14px 16px }

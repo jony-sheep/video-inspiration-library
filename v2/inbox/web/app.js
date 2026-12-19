@@ -2,6 +2,7 @@
 
 const $ = id => document.getElementById(id);
 const MiB = 1024 * 1024;
+const chunkSize = 4 * MiB;
 const root = "/api/inbox";
 const urlPattern = /https?:\/\/[^\s<>"'，。！？、；）】》]+/i;
 const key = "inbox.token";
@@ -17,9 +18,11 @@ let token = sessionStorage.getItem(key) || "";
 let previewURL = "", previewGeneration = 0;
 let limit = 512 * MiB;
 let media = {}, request = null, busy = false, recording = false, recorder = null;
+let generation = 0, refreshTimer, query = "", receipt = "";
 const sendText = $("send").querySelector("span");
 
 function show(id, message = "", error = false) {
+  if (id === "notice") receipt = "";
   $(id).textContent = message;
   $(id).classList.toggle("error", error);
 }
@@ -34,11 +37,12 @@ function formatBytes(n) {
   return n >= MiB ? (n / MiB).toFixed(1) + " MB" : Math.ceil(n / 1024) + " KB";
 }
 
-async function api(path, data, method = data ? "POST" : "GET") {
+async function api(path, data, method = data ? "POST" : "GET", uploadId) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 90000);
   const binary = data instanceof Blob;
   const headers = { Authorization: "Bearer " + token };
+  if (uploadId) headers["X-Upload-Id"] = uploadId;
   if (data) headers["Content-Type"] = binary ? "application/octet-stream" : "application/json";
   try {
     const response = await fetch(root + path, {
@@ -63,8 +67,10 @@ async function api(path, data, method = data ? "POST" : "GET") {
 function auth(connected) {
   $("login").hidden = connected;
   $("connected").hidden = !connected;
-  $("refresh").disabled = !connected;
+  $("refresh").disabled = $("find").disabled = !connected;
   if (!connected) {
+    clearTimeout(refreshTimer);
+    lookup(false);
     token = "";
     sessionStorage.removeItem(key);
     closePreview();
@@ -78,14 +84,51 @@ function empty(text) {
   $("empty").querySelector("p").textContent = text;
 }
 
-let generation = 0;
+function report(item) {
+  show("notice", (statusText[item.status] || "待确认") + " · " + item.id.slice(0,8), item.status === "failed");
+  receipt = item.id;
+}
+
+function updateList(items) {
+  const list = $("list");
+  const previous = new Map(Array.from(list.children, el => [el.dataset.id, el]));
+  let next = list.firstElementChild;
+  for (const item of items) {
+    const card = previous.get(item.id) || node("article", "");
+    previous.delete(item.id);
+    card.dataset.id = item.id;
+    const version = JSON.stringify(item);
+    if (card.version !== version) {
+      const body = renderItem(item, card);
+      const old = card.firstElementChild;
+      if (old) {
+        body.querySelector("details").open = old.querySelector("details").open;
+        old.replaceWith(body);  // Keep the active media element attached and playing.
+      } else card.append(body);
+      card.version = version;
+    }
+    if (card !== next) list.insertBefore(card, next);
+    next = card.nextElementSibling;
+    if (item.id === receipt) report(item);
+  }
+  for (const card of previous.values()) {
+    if (card.querySelector("#remotePreview")) closePreview();
+    card.remove();
+  }
+}
+
+function scheduleRefresh(delay) {
+  if (!document.hidden && token) refreshTimer = setTimeout(() => refresh(), delay);
+}
+
 async function refresh(signIn = false) {
   if (!token) return;
+  clearTimeout(refreshTimer);
   const current = ++generation;
   $("refresh").disabled = true;
   if (signIn) show("authNotice", "正在连接…");
   try {
-    const result = await api("");
+    const result = query ? {items: [await api("/" + query)]} : await api("");
     if (generation !== current) return;
     sessionStorage.setItem(key, token);
     $("token").value = "";
@@ -94,12 +137,13 @@ async function refresh(signIn = false) {
     if (!media.file) hint();
     show("authNotice");
     show("listNotice");
-    closePreview();
-    $("list").replaceChildren(...result.items.map(renderItem));
+    updateList(result.items);
     empty(result.items.length ? "" : "还没有收藏，先收一段喜欢的画面吧。");
+    if (result.items.some(item => ["received", "processing"].includes(item.status))) scheduleRefresh(3000);
   } catch (error) {
     if (generation !== current) return;
     if (signIn || error.status === 401) auth(false);
+    else if (!error.status || error.status >= 500) scheduleRefresh(15000);
     show(token ? "listNotice" : "authNotice", error.message, true);
   } finally {
     if (generation === current) $("refresh").disabled = !token;
@@ -120,6 +164,37 @@ $("logout").onclick = () => {
   show("listNotice");
 };
 $("refresh").onclick = () => refresh();
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) clearTimeout(refreshTimer);
+  else if (token && $("login").hidden) refresh();
+});
+
+function lookup(open) {
+  query = "";
+  $("receiptId").value = "";
+  $("lookup").hidden = !open;
+  $("find").textContent = open ? "返回最近" : "按编号查找";
+  $("find").setAttribute("aria-expanded", String(open));
+  $("recentTitle").textContent = "最近收件";
+  if (open) $("receiptId").focus();
+}
+$("find").onclick = () => {
+  const open = $("lookup").hidden;
+  lookup(open);
+  if (!open) refresh();
+};
+$("lookup").onsubmit = event => {
+  event.preventDefault();
+  const id = $("receiptId").value.trim().toLowerCase();
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) {
+    return show("listNotice", "请展开收件记录，复制完整的 36 位编号。", true);
+  }
+  query = id;
+  $("recentTitle").textContent = "查询结果";
+  updateList([]);
+  empty("");
+  refresh();
+};
 
 function node(tag, text, cls = "") {
   const el = document.createElement(tag);
@@ -162,7 +237,11 @@ async function preview(item, slot, parent) {
     });
     if (!response.ok) throw new Error();
     const bytes = await response.arrayBuffer();
-    if (bytes.byteLength !== mediaInfo.size) throw new Error();
+    if (bytes.byteLength !== mediaInfo.size || !window.crypto?.subtle ||
+        await sha256(bytes) !== mediaInfo.sha256) {
+      info.textContent = "无法通过文件校验，请在归档电脑上核对原件。";
+      return;
+    }
     if (opened !== previewGeneration) return;
     previewURL = URL.createObjectURL(new Blob([bytes], {type: kind + "/" + subtype}));
     element.src = previewURL;
@@ -173,8 +252,8 @@ async function preview(item, slot, parent) {
   }
 }
 
-function renderItem(item) {
-  const el = node("article", "");
+function renderItem(item, card) {
+  const el = node("div", "");
   const bar = node("div", "", "bar");
   const title = item.file?.name || item.url || "收藏";
   const short = title.length > 70 ? title.slice(0, 68) + "…" : title;
@@ -188,6 +267,7 @@ function renderItem(item) {
   const details = node("details", "");
   details.append(node("summary", "收件编号 " + item.id.slice(0, 8)), node("small", item.id));
   if (item.url) details.append(node("p", item.url));
+  if (item.status === "link") el.append(node("small", "尚未收到原片，可沿用此编号补交。"));
   if (item.note?.length > 90) details.append(node("p", item.note));
   if (item.status === "archived") el.append(node("small", "本地归档完成，独立备份待验证。"));
   el.append(details);
@@ -200,7 +280,7 @@ function renderItem(item) {
       continue;
     }
     const play = node("button", (slot === "file" ? "预览" : "听语音") + " · " + formatBytes(f.size));
-    play.onclick = () => preview(item,slot,el);
+    play.onclick = () => preview(item,slot,card);
     actions.append(play);
   }
   if (item.status === "link" || item.status === "uploading") {
@@ -233,6 +313,7 @@ function hint() {
 
 function setMedia(slot, file) {
   if (file && (!ext[slot].test(file.name) || !file.size || file.size > (slot === "file" ? limit : 10 * MiB))) {
+    setMedia(slot, null);
     show("notice", slot === "file" ? "请检查文件格式和大小，暂不支持此文件。" : "请使用支持的语音格式，大小不超过 10 MB。", true);
     return;
   }
@@ -283,7 +364,7 @@ function resume(item) {
   $("reset").textContent = "取消";
   sendText.textContent = attach ? "补交原片" : "继续上传";
   const names = [item.file,item.voice].filter(remaining).map(f => f.name);
-  const reset = [item.file,item.voice].some(f => remaining(f) && f.offset && !f.sha256);
+  const reset = [item.file,item.voice].some(f => remaining(f) && f.offset && f.upload_id);
   show("notice", attach ? "保留原链接和备注 · " + item.id.slice(0, 8) :
     "请重新选择原文件：" + names.join("、") + (reset ? "。未记录校验值，重选文件将从头上传。" : ""));
   $("collect").scrollIntoView({block:"center"});
@@ -372,12 +453,25 @@ $("record").onclick = async () => {
   }
 };
 
+async function sha256(bytes) {
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(hash)].map(n => n.toString(16).padStart(2, "0")).join("");
+}
+
 async function metadata(file) {
   if (!file) return null;
   const info = {name:file.name,size:file.size};
-  if (window.crypto?.subtle && file.size <= 32 * MiB) {
-    const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
-    info.sha256 = [...new Uint8Array(hash)].map(n => n.toString(16).padStart(2, "0")).join("");
+  if (!window.crypto?.subtle) throw new Error("此环境无法校验文件，请使用本机入口或 HTTPS。");
+  if (file.size <= 32 * MiB) {
+    info.sha256 = await sha256(await file.arrayBuffer());
+  } else {
+    // Bound browser memory, and verify reselected files before sending another byte.
+    info.chunk_sha256 = [];
+    for (let offset = 0; offset < file.size; offset += chunkSize) {
+      show("notice", "正在核对文件 " + Math.floor(100 * offset / file.size) + "%");
+      const bytes = await file.slice(offset, offset + chunkSize).arrayBuffer();
+      info.chunk_sha256.push(await sha256(bytes));
+    }
   }
   return info;
 }
@@ -385,33 +479,39 @@ const remaining = part => !!part && part.offset < part.size;
 async function transfer(task) {
   const path = "/" + task.id;
   let item;
-  if (task.attach) item = await api(path + "/attach", task.body);
-  else if (task.item) item = await api(path);
-  else item = await api("", task.body);
+  try {
+    if (task.attach) item = await api(path + "/attach", task.body);
+    else if (task.item) item = await api(path);
+    else item = await api("", task.body);
+  } catch (error) {
+    if ([400, 413].includes(error.status)) task.body = null;
+    throw error;
+  }
   const total = (item.file?.size || 0) + (item.voice?.size || 0);
   let conflicts = 0;
   for (const slot of ["file","voice"]) {
-    // A reselected file may have the same name and size but different bytes.
-    // When the original digest is absent, do not mix chunks from two files.
-    let reselected = !!task.item;
     while (item.status === "uploading" && remaining(item[slot])) {
       const part = item[slot];
-      const reset = reselected && part.offset > 0 && !part.sha256;
+      // Legacy files had no content check. Restart once, never splice two upload generations.
+      const prior = task.generations[slot] || task.item?.[slot]?.upload_id;
+      if (part.upload_id && prior !== part.upload_id && (prior || part.offset)) {
+        throw new Error("上传进度已变化，请刷新页面后重新选择原文件。");
+      }
+      const reset = part.upload_id && part.offset > 0 && !task.generations[slot];
       const offset = reset ? 0 : part.offset;
-      const fraction = ((item.file?.offset || 0) + (item.voice?.offset || 0)) / total;
+      const fraction = ((item.file?.offset || 0) + (item.voice?.offset || 0) - part.offset + offset) / total;
       $("progress").hidden = false;
       $("progress").value = fraction;
       show("notice","上传中 " + Math.floor(100 * fraction) + "% · 请保留当前页面");
-      const chunk = media[slot].slice(offset,offset + 4 * MiB);
+      const chunk = media[slot].slice(offset, offset + chunkSize);
       try {
         const param = reset ? "&reset_from=" + part.offset : "";
-        item = await api(path + "/" + slot + "?offset=" + offset + param,chunk,"PUT");
-        reselected = false;
+        item = await api(path + "/" + slot + "?offset=" + offset + param, chunk, "PUT", part.upload_id);
+        task.generations[slot] = item[slot].upload_id;
         if (item.status === "uploading" && item[slot].offset <= offset) throw new Error("上传未推进，请重试。");
       } catch (error) {
-        if (error.status !== 409 || ++conflicts > 2) throw error;
+        if (error.status !== 409 || part.upload_id || ++conflicts > 2) throw error;
         item = await api(path);
-        reselected = true;
       }
     }
   }
@@ -433,14 +533,14 @@ $("collect").onsubmit = async event => {
     if (!request?.body) {
       const raw = $("url").value.trim();
       const url = raw.match(urlPattern)?.[0] || "";
-      if (!request && raw && !url) throw new Error("请输入包含 http 或 https 的链接。");
+      if (!request?.item && raw && !url) throw new Error("请输入包含 http 或 https 的链接。");
       if (url.length > 4096) throw new Error("链接不能超过 4096 字。");
       if (url) {
         let parsed;
         try { parsed = new URL(url); } catch { throw new Error("链接无效，请检查后重试。"); }
         if (parsed.username || parsed.password) throw new Error("请移除网址中的登录信息。");
       }
-      if (!request && !url && !media.file) throw new Error("请选择文件或填写分享链接。");
+      if (!request?.item && !url && !media.file) throw new Error("请选择文件或填写分享链接。");
       if (request?.attach && !media.file) throw new Error("请先选择要补交的原片。");
       show("notice","正在核对文件…");
       $("fields").disabled = true;
@@ -450,18 +550,21 @@ $("collect").onsubmit = async event => {
         for (const slot of ["file","voice"]) {
           const original = request.item[slot], selected = slot === "file" ? file : voice;
           if (remaining(original) && (original.name !== selected?.name || original.size !== selected?.size ||
-              (original.sha256 && selected?.sha256 && original.sha256 !== selected.sha256))) {
+              (original.sha256 && original.sha256 !== selected.sha256) ||
+              (original.chunk_sha256 && JSON.stringify(original.chunk_sha256) !== JSON.stringify(selected.chunk_sha256)))) {
             throw new Error("请重新选择原文件 " + original.name);
           }
         }
       }
       if (!request) request = {id:uuid()};
+      request.generations = {};
       request.body = request.attach ? {file} : {id:request.id, url, note:$("note").value, file, voice};
     }
     sendText.textContent = "发送中…";
     const item = await transfer(request);
     clear();
-    show("notice",(statusText[item.status] || "待确认") + " · " + item.id.slice(0,8),item.status === "failed");
+    if (query !== item.id) lookup(false);
+    report(item);
     await refresh();
   } catch (error) {
     const retry = !!request?.body;

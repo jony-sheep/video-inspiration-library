@@ -34,6 +34,10 @@ CREATE TABLE IF NOT EXISTS assets (
     PRIMARY KEY(item,slot), CHECK(offset>=0 AND offset<=size)
 );
 CREATE INDEX IF NOT EXISTS by_digest ON assets(digest);
+CREATE TABLE IF NOT EXISTS chunk_checks (
+    item TEXT NOT NULL, slot TEXT NOT NULL, hashes TEXT NOT NULL,
+    PRIMARY KEY(item,slot), FOREIGN KEY(item,slot) REFERENCES assets(item,slot)
+);
 PRAGMA user_version=1;
 """
 
@@ -75,7 +79,33 @@ def metadata(slot, value):
     sha = value.get("sha256") or None
     require(sha is None or (isinstance(sha, str) and re.fullmatch("[a-f0-9]{64}", sha)),
             "校验值格式不正确")
-    return {"name": name, "size": size, "sha256": sha}
+    info = {"name": name, "size": size, "sha256": sha}
+    checks = value.get("chunk_sha256")
+    if checks is not None:
+        require(sha is None and isinstance(checks, list) and len(checks) == (size + CHUNK - 1) // CHUNK
+                and all(isinstance(h, str) and re.fullmatch("[a-f0-9]{64}", h) for h in checks),
+                "分块校验值不正确")
+        info["chunk_sha256"] = checks
+    return info
+
+
+def upload_id(asset):
+    # Resetting a legacy upload rotates its staging path. Stale tabs must not append to it.
+    return hashlib.sha256(asset["path"].encode()).hexdigest()
+
+
+def verify_file(f, expected, checks):
+    if not checks:
+        sha = hashlib.file_digest(f, "sha256").hexdigest()
+        return sha, expected is not None and expected != sha
+    # Read committed chunks back too, including those from previous sessions.
+    digest = hashlib.sha256()
+    for check in checks:
+        block = f.read(CHUNK)
+        if hashlib.sha256(block).hexdigest() != check:
+            return None, True
+        digest.update(block)
+    return digest.hexdigest(), False
 
 
 class Store:
@@ -113,7 +143,8 @@ class Store:
 
     @staticmethod
     def _asset(db, uid, slot):
-        row = db.execute("SELECT * FROM assets WHERE item=? AND slot=?", (uid, slot)).fetchone()
+        row = db.execute("""SELECT * FROM assets LEFT JOIN chunk_checks USING(item,slot)
+                            WHERE item=? AND slot=?""", (uid, slot)).fetchone()
         require(row, "没有这个附件", 404)
         return row
 
@@ -122,14 +153,22 @@ class Store:
         # Physical names are generated locally, never supplied by the sender.
         db.execute("INSERT INTO assets(item,slot,name,size,expected,path) VALUES(?,?,?,?,?,?)",
                    (uid, slot, info["name"], info["size"], info["sha256"], secrets.token_hex(24)))
+        if "chunk_sha256" in info:
+            db.execute("INSERT INTO chunk_checks VALUES(?,?,?)",
+                       (uid, slot, json.dumps(info["chunk_sha256"])))
 
     def _view(self, db, uid):
         row = self._row(db, uid)
         result = {k: row[k] for k in ("id", "url", "note", "created_at", "status", "reason")}
         result.update(file=None, voice=None, backup="unverified", analysis="not_started")
-        for a in db.execute("SELECT * FROM assets WHERE item=?", (uid,)):
+        for a in db.execute("SELECT * FROM assets LEFT JOIN chunk_checks USING(item,slot) WHERE item=?", (uid,)):
             result[a["slot"]] = dict(name=a["name"], size=a["size"], offset=a["offset"],
                                      sha256=a["digest"] or a["expected"])
+            if not a["digest"] and not a["expected"]:
+                if a["hashes"]:
+                    result[a["slot"]]["chunk_sha256"] = json.loads(a["hashes"])
+                else:
+                    result[a["slot"]]["upload_id"] = upload_id(a)
         return result
 
     def get(self, uid):
@@ -179,19 +218,25 @@ class Store:
             else:
                 require(row["url"], "只有链接收藏可以补交视频或图片", 409)
                 a = self._asset(db, uid, "file")
-                require((a["name"], a["size"], a["expected"]) ==
-                        (info["name"], info["size"], info["sha256"]), "已关联其他文件", 409)
+                checks = json.loads(a["hashes"]) if a["hashes"] else None
+                require((a["name"], a["size"], a["expected"], checks) ==
+                        (info["name"], info["size"], info["sha256"], info.get("chunk_sha256")),
+                        "已关联其他文件", 409)
             return self._view(db, uid)
 
-    def put(self, uid, slot, offset, chunk, reset_from=None):
+    def put(self, uid, slot, offset, chunk, reset_from=None, generation=None):
         require(0 < len(chunk) <= CHUNK, "分块大小应在 1 字节到 4 MiB 之间", 413)
         mismatch = False
         duplicate = None
         with self.db(True) as db:
             a = self._asset(db, uid, slot)
             end = offset + len(chunk)
+            checks = json.loads(a["hashes"]) if a["hashes"] else None
+            if not a["digest"] and not a["expected"] and not checks and a["offset"]:
+                require(generation == upload_id(a), "上传已在其他页面重新开始，请刷新后重新选择", 409)
             if reset_from is not None:
-                require(a["digest"] is None and offset == 0 and a["offset"] == reset_from,
+                require(not checks and not a["expected"] and not a["digest"]
+                        and offset == 0 and a["offset"] == reset_from,
                         "上传状态已变，请重新确认", 409)
                 # Keep old progress intact until the new prefix is durably recorded.
                 old_staging = self.files / a["path"]
@@ -200,6 +245,11 @@ class Store:
                 a = self._asset(db, uid, slot)
             require(a["digest"] is None and offset == a["offset"], "进度已改变，请刷新后续传", 409)
             require(end <= a["size"], "超出登记的文件长度")
+            if checks:
+                require(offset % CHUNK == 0 and len(chunk) == min(CHUNK, a["size"] - offset),
+                        "分块位置或长度不正确")
+                require(hashlib.sha256(chunk).hexdigest() == checks[offset // CHUNK],
+                        "分块校验不一致，请重新选择原文件", 422)
             path = self.files / a["path"]
             require(offset == 0 or (path.exists() and path.stat().st_size >= offset),
                     "暂存文件不完整，请检查存储", 503)
@@ -212,8 +262,7 @@ class Store:
                 os.fsync(f.fileno())
                 if end == a["size"]:
                     f.seek(0)
-                    sha = hashlib.file_digest(f, "sha256").hexdigest()
-                    mismatch = a["expected"] is not None and a["expected"] != sha
+                    sha, mismatch = verify_file(f, a["expected"], checks)
             if mismatch:
                 db.execute("UPDATE assets SET offset=0 WHERE item=? AND slot=?", (uid, slot))
             elif end < a["size"]:
@@ -263,7 +312,20 @@ class Store:
             uid, lease, until = row[0], secrets.token_hex(16), now + self.lease_seconds
             db.execute("""UPDATE items SET status='processing',lease=?,expires_at=?,
                 attempts=attempts+1,reason=NULL WHERE id=?""", (lease, until, uid))
-            return dict(id=uid, lease=lease, expires_at=until, item=self._view(db, uid))
+            return dict(id=uid, lease=lease, expires_at=until, lease_seconds=self.lease_seconds,
+                        item=self._view(db, uid))
+
+    def renew(self, uid, body):
+        lease = body.get("lease")
+        require(isinstance(lease, str), "领取凭据无效", 409)
+        with self.db(True) as db:
+            now = int(self.clock())
+            until = now + self.lease_seconds
+            updated = db.execute("""UPDATE items SET expires_at=?
+                WHERE id=? AND status='processing' AND lease=? AND expires_at>?""",
+                (until, uid, lease, now))
+            require(updated.rowcount == 1, "领取凭据无效或已过期", 409)
+            return {"ok": True, "expires_at": until}
 
     def finish(self, uid, body, success):
         with self.db(True) as db:

@@ -115,7 +115,8 @@ def create_app(store: Store, mobile_key: str, worker_key: str, *, launch_code=No
         if reset is not None:
             require(reset.isascii() and reset.isdecimal() and len(reset) <= 10, "原位置无效")
             reset = int(reset)
-        return JSONResponse(await run_in_threadpool(store.put, uid, slot, int(start), chunk, reset))
+        generation = request.headers.get("x-upload-id")
+        return JSONResponse(await run_in_threadpool(store.put, uid, slot, int(start), chunk, reset, generation))
 
     async def jobs(request):
         authorize(request, "worker")
@@ -123,6 +124,8 @@ def create_app(store: Store, mobile_key: str, worker_key: str, *, launch_code=No
         if "uid" not in request.path_params:
             return JSONResponse({"job": await run_in_threadpool(store.claim)})
         uid, action = clean_id(request.path_params["uid"]), request.path_params["action"]
+        if action == "renew":
+            return JSONResponse(await run_in_threadpool(store.renew, uid, body))
         require(action in ("ack", "fail"), "没有这个操作", 404)
         return JSONResponse(await run_in_threadpool(store.finish, uid, body, action == "ack"))
 

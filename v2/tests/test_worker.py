@@ -50,7 +50,8 @@ class WorkerTests(unittest.TestCase):
     def respond(self):
         action, body, headers = self.calls[-1]
         if action == "claim":
-            return Response({"job": {"id": self.item["id"], "lease": "c"*32, "item": self.item}})
+            return Response({"job": {"id": self.item["id"], "lease": "c"*32,
+                                     "lease_seconds": 15, "item": self.item}})
         if action == "file":
             if "Range" in headers:
                 start = int(headers["Range"][6:-1])
@@ -60,7 +61,7 @@ class WorkerTests(unittest.TestCase):
             return Response(self.payload)
         if action == "voice":
             return Response(self.voice)
-        if action in {"ack", "fail"}:
+        if action in {"ack", "fail", "renew"}:
             return Response({"ok": True})
         self.fail("Unknown action")
 
@@ -112,6 +113,23 @@ class WorkerTests(unittest.TestCase):
         self.assertTrue(self.worker.run_once())
         self.assertEqual(self.calls[-2][2]["Range"], "bytes=4-")
         self.assertFalse(any((self.root / "partial").iterdir()))
+
+    def test_lost_lease_stops_transfer_and_preserves_prefix(self):
+        def reassigned():
+            if self.calls[-1][0] == "renew":
+                return Response({}, status=409)
+            return self.respond()
+
+        self.connection.return_value.getresponse.side_effect = reassigned
+        with patch("inbox.worker._CHUNK", 4), patch("inbox.worker.monotonic", side_effect=[0, 5]):
+            with self.assertRaisesRegex(WorkerError, "租约已失效"):
+                self.worker.run_once()
+        self.assertEqual(self.actions(), ["claim", "file", "renew"])
+        self.assertFalse(any((self.root / "receipts").iterdir()))
+        self.connection.return_value.getresponse.side_effect = self.respond
+        self.assertTrue(self.worker.run_once())
+        self.assertEqual(self.calls[-2][2]["Range"], "bytes=4-")
+        self.assertEqual((self.root / self.receipt()["file"]["path"]).read_bytes(), self.payload)
 
     def test_ack_timeout_and_replay(self):
         def lose_ack():
